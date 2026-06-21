@@ -179,7 +179,7 @@ data = sys.stdin.read()
 m = re.search(r"data: (.*)", data)
 print(len(json.loads(m.group(1))["result"]["tools"]))
 ')"
-[[ "${TOOL_COUNT}" == "9" ]] || fail "expected 9 tools, got ${TOOL_COUNT}"
+[[ "${TOOL_COUNT}" == "11" ]] || fail "expected 11 tools, got ${TOOL_COUNT}"
 green "  ${TOOL_COUNT} tools listed"
 
 step "MCP tools/call list_rooms"

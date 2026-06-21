@@ -1,0 +1,8 @@
+# pp_crypto runtime dependencies.
+#
+# cryptography supplies X25519, HKDF-SHA256 and AES-256-GCM.
+# kyber-py is a pure-Python ML-KEM-768 — zero binary deps, ideal for the PoC
+# and CI.  Crypto-agility means this can later be swapped for a compiled
+# implementation (e.g. quantcrypt / liboqs) behind the same suite id.
+cryptography>=42
+kyber-py>=1.0

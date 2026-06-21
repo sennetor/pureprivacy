@@ -1,0 +1,11 @@
+# Gradle / build artifacts (machine-specific, never committed).
+.gradle/
+build/
+**/build/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store

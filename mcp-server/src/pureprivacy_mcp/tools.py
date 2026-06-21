@@ -12,6 +12,9 @@ from typing import Any, Callable, Optional
 from fastmcp import FastMCP
 from nio import UploadResponse
 
+from pp_crypto import PublicBundle
+
+from . import pqc
 from .config import Config
 from .matrix_bot import MatrixBot
 from .path_jail import MEDIA_ID_RE, SERVER_NAME_RE, jail_path
@@ -31,6 +34,14 @@ def register_tools(
     credentials, a background task initializes the bot and `get_bot()`
     returns a live instance.
     """
+
+    _identity_cache: dict[str, Any] = {}
+
+    def _bot_identity():
+        """Lazily load (first time: create) the bot's hybrid PQC identity."""
+        if "id" not in _identity_cache:
+            _identity_cache["id"] = pqc.load_bot_identity(cfg.data_dir)
+        return _identity_cache["id"]
 
     def _require_ready() -> MatrixBot:
         bot = get_bot()
@@ -105,8 +116,21 @@ def register_tools(
         )
         events = []
         if hasattr(resp, "chunk"):
+            identity = _bot_identity()
             for ev in resp.chunk:
-                events.append(bot.serialize_event(ev))
+                serialized = bot.serialize_event(ev)
+                source = getattr(ev, "source", None)
+                content = source.get("content") if isinstance(source, dict) else None
+                if content and pqc.is_enveloped(content):
+                    # Best-effort: surface the decrypted text alongside the raw
+                    # event when this message was sealed to us.
+                    try:
+                        serialized["pqc_plaintext"] = pqc.open_message_content(
+                            content, identity
+                        )
+                    except pqc.PQCMessageError:
+                        serialized["pqc_plaintext"] = None
+                events.append(serialized)
         return {
             "room_id": room.room_id,
             "events": events,
@@ -168,6 +192,48 @@ def register_tools(
         return {
             "event_id": getattr(resp, "event_id", None),
             "room_id": room.room_id,
+        }
+
+    @mcp.tool()
+    async def pqc_identity() -> dict[str, Any]:
+        """Return this bot's PurePrivacy post-quantum public identity.
+
+        Hand this PublicBundle (X25519 + ML-KEM-768 public keys, plus the
+        ciphersuites the bot supports) to a peer or agent so they can
+        `send_secure_message` to this bot.  The private keys never leave the
+        box.
+        """
+        return _bot_identity().bundle().to_dict()
+
+    @mcp.tool()
+    async def send_secure_message(
+        room_id: str, body: str, recipient: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Send a hybrid post-quantum encrypted message into a room.
+
+        `recipient` is the peer's PublicBundle (as returned by their
+        `pqc_identity`).  The body is sealed with a hybrid X25519+ML-KEM-768
+        envelope *inside* the room's Megolm encryption, so it stays protected
+        even against a future quantum break of Matrix's own crypto.  Legacy
+        clients show a benign fallback line instead of the ciphertext.
+        """
+        bot = _require_ready()
+        room = _resolve_room(bot, room_id)
+        try:
+            bundle = PublicBundle.from_dict(recipient)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"invalid recipient PublicBundle: {exc}") from exc
+        content = pqc.build_message_content(body, bundle)
+        resp = await bot.client.room_send(
+            room.room_id,
+            message_type="m.room.message",
+            content=content,
+            ignore_unverified_devices=True,
+        )
+        return {
+            "event_id": getattr(resp, "event_id", None),
+            "room_id": room.room_id,
+            "suite": content[pqc.PQC_CONTENT_KEY]["envelope"]["suite"],
         }
 
     @mcp.tool()

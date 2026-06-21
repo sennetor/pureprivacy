@@ -455,7 +455,7 @@ async def cmd_pair_accept(args: argparse.Namespace) -> int:
     """
     state = _require_setup()
     code = pair.decode_code(args.code)
-    if code["onion"] == state.onion:
+    if pair.code_address(code) == state.onion:
         print("refusing to pair this box with itself", file=sys.stderr)
         return 2
     new = pair.save_pairing(SHARED_DIR, code)

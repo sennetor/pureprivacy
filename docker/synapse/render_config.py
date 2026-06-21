@@ -27,7 +27,15 @@ def federation_whitelist() -> list[str]:
     except json.JSONDecodeError:
         return []
     peers = data.get("peers", [])
-    return [peer["onion"] for peer in peers if peer.get("onion")]
+    # v0.2 stores `address`; v0.1 stored `onion`.  Prefer the new field, fall
+    # back to the legacy one so an upgraded box keeps federating with peers
+    # paired under v0.1.
+    out = []
+    for peer in peers:
+        address = peer.get("address") or peer.get("onion")
+        if address:
+            out.append(address)
+    return out
 
 
 def cert_verification_whitelist(peers: list[str]) -> list[str]:

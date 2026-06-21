@@ -1,0 +1,14 @@
+# The mcp image builds from the repo root (to vendor crypto/). Keep the build
+# context small and free of host-only state.
+.git
+.github
+docs
+systemd
+scripts
+**/tests
+**/__pycache__
+**/*.pyc
+*.md
+.env
+.env.*
+!.env.example

@@ -6,12 +6,17 @@ RUN apt-get update \
         libolm3 \
     && rm -rf /var/lib/apt/lists/*
 
+# NOTE: build context is the repo root (see docker-compose.yml) so we can
+# vendor the shared pp_crypto package alongside the mcp source.
 WORKDIR /app
 
-COPY requirements.txt /app/requirements.txt
+COPY mcp-server/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY src/ /app/src/
+COPY mcp-server/src/ /app/src/
+# Shared application-layer crypto (hybrid post-quantum envelope). Single
+# source of truth lives in /crypto; vendored here onto the same PYTHONPATH.
+COPY crypto/src/pp_crypto/ /app/src/pp_crypto/
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1

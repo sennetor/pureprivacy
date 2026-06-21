@@ -3,3 +3,5 @@ uvicorn[standard]==0.37.0
 fastmcp==3.2.4
 matrix-nio[e2e]==0.25.2
 httpx==0.28.1
+# Post-quantum KEM for pp_crypto (pure-Python; cryptography comes via nio[e2e]).
+kyber-py==1.0.1

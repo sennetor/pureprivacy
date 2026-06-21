@@ -62,6 +62,11 @@ services:
     build:
       context: ./docker/tor
     image: ${PUREPRIVACY_REGISTRY:-ghcr.io/jaimetournesol}/pureprivacy-tor:${PUREPRIVACY_IMAGE_TAG:-0.1.0}
+    environment:
+      # Optional Tor pluggable-transport bridges (set by `pureprivacy up
+      # --bridges`).  When 1, the entrypoint wires obfs4/lyrebird from
+      # /shared/bridges.conf; default 0 = vanilla Tor.
+      TOR_USE_BRIDGES: "${TOR_USE_BRIDGES:-0}"
     depends_on:
       init:
         condition: service_completed_successfully
@@ -343,7 +348,10 @@ services:
     tmpfs:
       - /tmp
     build:
-      context: ./mcp-server
+      # Repo root so the build can vendor the shared crypto/ package; the
+      # Dockerfile COPYs mcp-server/ and crypto/src/pp_crypto explicitly.
+      context: .
+      dockerfile: mcp-server/Dockerfile
     image: ${PUREPRIVACY_REGISTRY:-ghcr.io/jaimetournesol}/pureprivacy-mcp:${PUREPRIVACY_IMAGE_TAG:-0.1.0}
     depends_on:
       wizard:
@@ -368,6 +376,46 @@ services:
       timeout: 3s
       retries: 6
       start_period: 30s
+
+  # clearnet — optional non-Tor reachable path (transport-agnostic v0.2).
+  # `up --clearnet` activates it.  Local/dev validation uses a self-signed
+  # cert on a loopback port; production sets CLEARNET_TLS_MODE=acme with a
+  # real CLEARNET_DOMAIN for Let's Encrypt (needs public :80/:443).
+  clearnet:
+    <<: [*default-restart, *default-hardening, *init-caps]
+    # Caddy binds :80/:443; same file-capability mechanism as coturn /
+    # synapse-fed-proxy needs NET_BIND_SERVICE in the bounding set.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
+    container_name: ${COMPOSE_PROJECT_NAME:-pureprivacy}-clearnet
+    profiles: ["clearnet"]
+    build:
+      context: ./docker/clearnet
+    image: ${PUREPRIVACY_REGISTRY:-ghcr.io/jaimetournesol}/pureprivacy-clearnet:${PUREPRIVACY_IMAGE_TAG:-0.1.0}
+    depends_on:
+      synapse:
+        condition: service_healthy
+    environment:
+      CLEARNET_DOMAIN: ${CLEARNET_DOMAIN:-localhost}
+      CLEARNET_TLS_MODE: ${CLEARNET_TLS_MODE:-selfsigned}
+      CLEARNET_ACME_EMAIL: ${CLEARNET_ACME_EMAIL:-}
+    ports:
+      # Local/dev: loopback only. For production ACME, remap to the public
+      # interface on 80:80 and 443:443 (and point DNS at this host).
+      - "127.0.0.1:${CLEARNET_PORT:-8443}:443"
+    networks:
+      - pureprivacy_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O- https://localhost/_matrix/client/versions >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
 networks:
   pureprivacy_net:

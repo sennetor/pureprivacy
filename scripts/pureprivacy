@@ -269,6 +269,11 @@ cmd_up() {
         voice="false"
     fi
     local voice_explicit="false"
+    # v0.2 transport profiles. Session flags (not remembered like --voice):
+    # --clearnet adds the non-Tor Caddy path; --bridges turns on Tor
+    # pluggable-transport bridges (operator must supply /shared/bridges.conf).
+    local clearnet="false"
+    local bridges="false"
     # --dev: build images locally instead of pulling from the registry.
     # Useful when iterating on Dockerfiles or running un-released code;
     # adds ~10 minutes to first run.  Default (off) pulls pre-built
@@ -278,6 +283,10 @@ cmd_up() {
         case "$1" in
             --voice)    voice="true";  voice_explicit="true"; shift ;;
             --no-voice) voice="false"; voice_explicit="true"; shift ;;
+            --clearnet)    clearnet="true";  shift ;;
+            --no-clearnet) clearnet="false"; shift ;;
+            --bridges)     bridges="true";   shift ;;
+            --no-bridges)  bridges="false";  shift ;;
             --dev)      dev_mode="true"; shift ;;
             *) red "unknown flag: $1"; exit 2 ;;
         esac
@@ -331,6 +340,31 @@ cmd_up() {
         fi
         bold "Bringing PurePrivacy up..."
     fi
+
+    # v0.2 transport profiles — additive to the voice block above. Both are
+    # session flags (pass on each `up`, unlike sticky --voice).
+    if [[ "${clearnet}" == "true" ]]; then
+        if [[ -n "${COMPOSE_PROFILES:-}" ]]; then
+            export COMPOSE_PROFILES="${COMPOSE_PROFILES},clearnet"
+        else
+            export COMPOSE_PROFILES="clearnet"
+        fi
+        SERVICES=("${SERVICES[@]}" clearnet)
+        dim "  + clearnet transport (non-Tor reachable path)"
+    else
+        # Drop a clearnet container from a previous `up --clearnet`, same
+        # reasoning as the voice teardown above.
+        if docker ps --format '{{.Names}}' | grep -qE "^pureprivacy-clearnet$"; then
+            dim "  dropping clearnet service from previous run"
+            docker compose -p "${PROJECT}" --profile clearnet rm -sf \
+                clearnet >/dev/null 2>&1 || true
+        fi
+    fi
+    export TOR_USE_BRIDGES="$([[ "${bridges}" == "true" ]] && echo 1 || echo 0)"
+    if [[ "${bridges}" == "true" ]]; then
+        dim "  + Tor bridges enabled (needs obfs4 lines in /shared/bridges.conf)"
+    fi
+
     if [[ "${voice_explicit}" == "false" ]] && [[ "${voice}" == "true" ]]; then
         dim "  (voice profile remembered from last \`up --voice\`; pass --no-voice to drop it)"
     fi

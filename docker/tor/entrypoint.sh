@@ -24,6 +24,27 @@ envsubst '${PUREPRIVACY_NET_PREFIX}' \
     > /etc/tor/torrc
 chmod 0644 /etc/tor/torrc
 
+# Optional pluggable-transport bridges for censorship circumvention.
+# Wired in only when TOR_USE_BRIDGES is truthy AND the operator has provided
+# bridge lines in ${SHARED}/bridges.conf (obtain obfs4 lines from
+# https://bridges.torproject.org).  Default deployments skip this entirely
+# and behave exactly as before — vanilla Tor, no bridges.
+BRIDGES_FILE="${SHARED}/bridges.conf"
+if [[ "${TOR_USE_BRIDGES:-0}" =~ ^(1|true|yes|TRUE|YES)$ ]]; then
+    if [[ -s "${BRIDGES_FILE}" ]] && grep -qE '^[[:space:]]*Bridge ' "${BRIDGES_FILE}"; then
+        {
+            echo ""
+            echo "# --- pluggable-transport bridges (TOR_USE_BRIDGES=1) ---"
+            echo "UseBridges 1"
+            echo "ClientTransportPlugin obfs4 exec /usr/bin/lyrebird"
+            grep -E '^[[:space:]]*Bridge ' "${BRIDGES_FILE}"
+        } >> /etc/tor/torrc
+        echo "tor: pluggable-transport bridges enabled from ${BRIDGES_FILE}"
+    else
+        echo "tor: TOR_USE_BRIDGES set but no usable Bridge lines in ${BRIDGES_FILE}; starting without bridges" >&2
+    fi
+fi
+
 start_publisher() {
     # Wait for tor to mint the hostname, then copy it to the shared volume.
     # Re-run on each container start to keep the file fresh even if it was
